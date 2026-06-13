@@ -1,0 +1,227 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// Admin User Model
+model Admin {
+  id        String   @id @default(cuid())
+  email     String   @unique
+  password  String
+  name      String
+  phone     String?
+  role      String   @default("admin")
+  active    Boolean  @default(true)
+  lastLogin DateTime?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  auditLogs AuditLog[]
+
+  @@map("admins")
+}
+
+// Batch Model
+model Batch {
+  id          String   @id @default(cuid())
+  batchName   String   @unique // B1, B2, B3, B4, B5
+  description String?
+  monthlyFee  Float    @default(0)
+  active      Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  students    Student[]
+  monthlyFees MonthlyFee[]
+
+  @@map("batches")
+}
+
+// Student Model
+model Student {
+  id           String   @id @default(cuid())
+  studentId    String   @unique // Auto-generated ID like STU-001
+  firstName    String
+  lastName     String
+  dateOfBirth  DateTime
+  gender       String   @default("Other") // Male, Female, Other
+  joiningDate  DateTime @default(now())
+  photoUrl     String?
+  status       String   @default("Active") // Active, Inactive
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  batchId      String
+  batch        Batch    @relation(fields: [batchId], references: [id], onDelete: Cascade)
+
+  parentId     String
+  parent       Parent   @relation(fields: [parentId], references: [id], onDelete: Cascade)
+
+  payments     Payment[]
+  receipts     Receipt[]
+  monthlyFees  MonthlyFee[]
+
+  @@index([batchId])
+  @@index([parentId])
+  @@map("students")
+}
+
+// Parent Model
+model Parent {
+  id            String   @id @default(cuid())
+  fatherName    String
+  motherName    String
+  email         String   @unique
+  mobileNumber  String   @unique
+  whatsappNumber String
+  address       String?
+  city          String?
+  state         String?
+  pincode       String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  students      Student[]
+  payments      Payment[]
+  notifications Notification[]
+
+  @@map("parents")
+}
+
+// Monthly Fee Model
+model MonthlyFee {
+  id        String   @id @default(cuid())
+  month     DateTime // Store as first day of month
+  amount    Float
+  status    String   @default("Pending") // Pending, Paid, Overdue
+  dueDate   DateTime?
+  paidDate  DateTime?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  studentId String
+  student   Student  @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  batchId   String
+  batch     Batch    @relation(fields: [batchId], references: [id], onDelete: Cascade)
+
+  paymentId String?
+  payment   Payment? @relation(fields: [paymentId], references: [id])
+
+  @@unique([studentId, month])
+  @@index([studentId])
+  @@index([batchId])
+  @@index([status])
+  @@map("monthly_fees")
+}
+
+// Payment Model
+model Payment {
+  id                String   @id @default(cuid())
+  razorpayPaymentId String?  @unique
+  razorpayOrderId   String?
+  amount            Float
+  currency          String   @default("INR")
+  status            String   @default("Pending") // Pending, Completed, Failed, Refunded
+  paymentMethod     String?  // UPI, Card, NetBanking, Wallet
+  utrNumber         String?  @unique
+  transactionDate   DateTime?
+  failureReason     String?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  studentId String
+  student   Student @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  parentId  String
+  parent    Parent  @relation(fields: [parentId], references: [id], onDelete: Cascade)
+
+  monthlyFees MonthlyFee[]
+  receipt     Receipt?
+
+  @@index([studentId])
+  @@index([parentId])
+  @@index([status])
+  @@index([razorpayPaymentId])
+  @@map("payments")
+}
+
+// Receipt Model
+model Receipt {
+  id             String   @id @default(cuid())
+  receiptNumber  String   @unique // RCP-2024-001
+  amount         Float
+  paymentDate    DateTime
+  downloadCount  Int      @default(0)
+  generatedAt    DateTime @default(now())
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  paymentId String  @unique
+  payment   Payment @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+
+  studentId String
+  student   Student @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  @@index([receiptNumber])
+  @@index([studentId])
+  @@map("receipts")
+}
+
+// WhatsApp Notification Model
+model Notification {
+  id              String   @id @default(cuid())
+  type            String   // Reminder, PaymentConfirmation, Other
+  messageContent  String
+  status          String   @default("Pending") // Pending, Sent, Failed
+  sentAt          DateTime?
+  failureReason   String?
+  scheduledFor    DateTime?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  parentId String
+  parent   Parent @relation(fields: [parentId], references: [id], onDelete: Cascade)
+
+  @@index([parentId])
+  @@index([status])
+  @@index([type])
+  @@map("notifications")
+}
+
+// Notification Schedule Model
+model NotificationSchedule {
+  id           String   @id @default(cuid())
+  reminderDay  Int      // Day of month for reminder
+  reminderType String   @default("Monthly") // Monthly, Weekly, Custom
+  active       Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@map("notification_schedules")
+}
+
+// Audit Log Model
+model AuditLog {
+  id        String   @id @default(cuid())
+  action    String   // Create, Update, Delete, Export
+  entity    String   // Student, Payment, Batch
+  entityId  String
+  details   String   @db.Text // JSON stored as string
+  createdAt DateTime @default(now())
+
+  adminId   String
+  admin     Admin    @relation(fields: [adminId], references: [id], onDelete: Cascade)
+
+  @@index([adminId])
+  @@index([entity])
+  @@index([createdAt])
+  @@map("audit_logs")
+}
